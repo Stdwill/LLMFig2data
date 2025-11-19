@@ -99,16 +99,20 @@ app.post('/api/process-optometry', upload.single('image'), async (req, res) => {
         });
 
         // 3. 解析工作流结果
-        const parsedOutput = JSON.parse(workflowResponse.data);
+          const rawOutput = JSON.parse(workflowResponse.data); // 第一次解析 (Coze wrapper)
 
-        console.log('✅ 工作流执行成功，返回数据:', parsedOutput);
+          // 🚨 关键修复：第二次解析，获取最终的结构化数据对象
+          // rawOutput 应该包含 { "output": "..." }
+          const finalStructuredData = JSON.parse(rawOutput.output);
 
-        // 4. 返回最终的结构化数据给前端
-        res.json({
-            success: true,
-            data: parsedOutput,
-            coze_file_id: fileId
-        });
+          console.log('✅ 工作流执行成功，返回数据:', finalStructuredData);
+
+          // 4. 返回最终的结构化数据给前端
+          res.json({
+              success: true,
+              data: finalStructuredData, // 📢 返回的是对象，而不是字符串
+              coze_file_id: fileId
+          });
 
     } catch (error) {
         // 统一处理错误

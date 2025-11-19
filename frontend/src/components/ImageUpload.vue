@@ -1,26 +1,89 @@
 <template>
   <div class="upload-container">
-    <h2>📸 验光单识别工具</h2>
+    <h2>📸 验光单数据化助手</h2>
 
     <input
       type="file"
       accept="image/*"
-      capture="camera"  @change="handleFileChange"
+      capture="camera"
+      @change="handleFileChange"
       ref="fileInput"
       style="display: none;"
     />
 
-    <button @click="triggerFileInput" :disabled="isLoading">
-      {{ isLoading ? '正在处理...' : '拍照或选择验光单' }}
+    <button @click="triggerFileInput" :disabled="isLoading || !!structuredData">
+      {{ isLoading ? '正在处理...' : structuredData ? '重新上传' : '拍照或选择验光单' }}
     </button>
 
     <p v-if="uploadStatus" class="status-message">{{ uploadStatus }}</p>
 
-    <div v-if="structuredData" class="result-box">
-      <h3>👓 解析结果：</h3>
-      <pre>{{ JSON.stringify(structuredData, null, 2) }}</pre>
+    <div v-if="structuredData" class="edit-box">
+      <h3>👓 验光数据校对与编辑：</h3>
 
-      <p v-if="cozeFileId">Coze 文件 ID: {{ cozeFileId }}</p>
+      <div class="eye-section right-eye">
+        <h4>右眼 (R) - 远视力</h4>
+        <label>SPH (球镜):
+            <input
+                type="text"
+                :value="formatNumber(structuredData.right_eye.far.sph, true)"
+                @input="structuredData.right_eye.far.sph = $event.target.value"
+            >
+        </label>
+        <label>CYL (柱镜):
+            <input
+                type="text"
+                :value="formatNumber(structuredData.right_eye.far.cyl, true)"
+                @input="structuredData.right_eye.far.cyl = $event.target.value"
+            >
+        </label>
+        <label>AXS (轴位):
+            <input
+                type="text"
+                :value="formatNumber(structuredData.right_eye.far.axs, false)"
+                @input="structuredData.right_eye.far.axs = $event.target.value"
+            >
+        </label>
+      </div>
+
+      <div class="eye-section left-eye">
+        <h4>左眼 (L) - 远视力</h4>
+        <label>SPH (球镜):
+            <input
+                type="text"
+                :value="formatNumber(structuredData.left_eye.far.sph, true)"
+                @input="structuredData.left_eye.far.sph = $event.target.value"
+            >
+        </label>
+        <label>CYL (柱镜):
+            <input
+                type="text"
+                :value="formatNumber(structuredData.left_eye.far.cyl, true)"
+                @input="structuredData.left_eye.far.cyl = $event.target.value"
+            >
+        </label>
+        <label>AXS (轴位):
+            <input
+                type="text"
+                :value="formatNumber(structuredData.left_eye.far.axs, false)"
+                @input="structuredData.left_eye.far.axs = $event.target.value"
+            >
+        </label>
+      </div>
+
+      <div class="pd-section">
+        <h4>PD (瞳距)</h4>
+        <label>PD:
+            <input
+                type="text"
+                :value="formatNumber(structuredData.pd, false)"
+                @input="structuredData.pd = $event.target.value"
+            >
+        </label>
+      </div>
+
+      <button @click="saveEditedData" class="save-button">保存校对结果</button>
+
+      <p v-if="cozeFileId" class="coze-id">Coze 文件 ID: {{ cozeFileId }}</p>
     </div>
   </div>
 </template>
@@ -30,20 +93,67 @@ import { ref } from 'vue';
 import axios from 'axios';
 import imageCompression from 'browser-image-compression';
 
+// 定义一个基础结构和类型
+interface OptometryData {
+    right_eye: { far: { sph: string | number; cyl: string | number; axs: string | number; } };
+    left_eye: { far: { sph: string | number; cyl: string | number; axs: string | number; } };
+    pd: string | number;
+}
+const DEFAULT_DATA: OptometryData = {
+    right_eye: { far: { sph: '', cyl: '', axs: '' } },
+    left_eye: { far: { sph: '', cyl: '', axs: '' } },
+    pd: ''
+};
+
 // --- 状态变量 ---
 const fileInput = ref<HTMLInputElement | null>(null);
 const isLoading = ref(false);
 const uploadStatus = ref('');
-const structuredData = ref<any>(null);
+const structuredData = ref<OptometryData | null>(null);
 const cozeFileId = ref<string | null>(null);
 
-// 📢 API 端点，指向您的 Node.js 后端服务
+// 🚨 局域网 API 端点：请替换为你的电脑实际 IPv4 地址
 const API_ENDPOINT = 'http://10.129.30.67:3000/api/process-optometry';
+
+/**
+ * 格式化数字：如果需要小数，则格式化为两位小数；否则，返回原始值。
+ */
+const formatNumber = (value: any, isDecimal: boolean = false): string => {
+    // 如果值是空字符串或null，直接返回空字符串
+    if (value === null || value === '') {
+        return '';
+    }
+
+    // 如果输入框正在被编辑，我们不需要格式化，以避免光标跳动。
+    // 这里使用一个简单的判断，但这并非最严谨的方式，最佳是使用 computed getter/setter
+    // 但为简化，我们先用 toFixed(2)
+
+    const num = Number(value);
+
+    if (isNaN(num)) {
+        return String(value); // 如果不是数字，返回原值
+    }
+
+    if (isDecimal) {
+        // SPH 和 CYL 必须显示两位小数
+        return num.toFixed(2);
+    } else {
+        // AXS 和 PD (如果不是小数) 只需要整数或原始数字显示
+        return String(value);
+    }
+};
+
 
 /**
  * 触发隐藏的文件输入框点击事件
  */
 const triggerFileInput = () => {
+  if (structuredData.value) {
+    // 重新上传时，清空数据
+    structuredData.value = null;
+    uploadStatus.value = '';
+    cozeFileId.value = null;
+  }
   fileInput.value?.click();
 };
 
@@ -54,7 +164,6 @@ const handleFileChange = async (event: Event) => {
   const target = event.target as HTMLInputElement;
   const file = target.files?.[0];
 
-  // 清空之前的状态和数据
   structuredData.value = null;
   cozeFileId.value = null;
 
@@ -66,35 +175,29 @@ const handleFileChange = async (event: Event) => {
     return;
   }
 
-  // 🚨 修复 2 & 3: 补充初始状态设置和 options 变量定义
   uploadStatus.value = `文件大小: ${(file.size / 1024 / 1024).toFixed(2)} MB. 正在压缩...`;
   isLoading.value = true;
 
   const options = {
-    maxSizeMB: 1, // 压缩后最大文件大小为 1MB
-    maxWidthOrHeight: 1920, // 最大宽度或高度
+    maxSizeMB: 1,
+    maxWidthOrHeight: 1920,
     useWebWorker: true,
     fileType: 'image/jpeg',
   };
 
   try {
 
-    // 执行压缩
     const compressedFile = await imageCompression(file, options);
 
-    // 🚨 修复 4: 补充状态更新
     uploadStatus.value = `压缩完成，新大小: ${(compressedFile.size / 1024 / 1024).toFixed(2)} MB. 正在上传到后端...`;
 
-    // 2. 上传到后端 API
     await uploadFileToAPI(compressedFile);
 
-    // 📢 成功后才重置 input value
     if (fileInput.value) {
       fileInput.value.value = '';
     }
 
   } catch (error) {
-    // 🚨 修复 5: 补充类型安全的错误处理逻辑
     let errorMessage = '未知错误';
     if (error instanceof Error) {
         errorMessage = error.message;
@@ -115,7 +218,6 @@ const handleFileChange = async (event: Event) => {
  */
 const uploadFileToAPI = async (file: File | Blob) => {
   const formData = new FormData();
-  // 后端配置 (server.js) 要求字段名必须是 'image'
   formData.append('image', file, 'optometry_scan.jpeg');
 
   try {
@@ -132,22 +234,51 @@ const uploadFileToAPI = async (file: File | Blob) => {
     const data = response.data;
 
     if (data.success) {
-      structuredData.value = data.data;
+
+      const rawCozeOutput = data.data;
+
+      let finalStructuredData;
+
+      // 🚨 核心修复：二次解析，解析 "output" 字段内的 JSON 字符串
+      try {
+          finalStructuredData = JSON.parse(rawCozeOutput.output);
+      } catch (e) {
+          console.error("二次解析 Coze Output 失败:", e);
+          throw new Error("数据解析失败，请检查 Coze 返回的格式。");
+      }
+
+      const parsedResult = finalStructuredData;
+
+      // 📢 数据映射和绑定
+      structuredData.value = {
+          right_eye: {
+              far: {
+                  sph: String(parsedResult.right_eye?.far?.sph ?? ''),
+                  cyl: String(parsedResult.right_eye?.far?.cyl ?? ''),
+                  axs: String(parsedResult.right_eye?.far?.axs ?? '')
+              }
+          },
+          left_eye: {
+              far: {
+                  sph: String(parsedResult.left_eye?.far?.sph ?? ''),
+                  cyl: String(parsedResult.left_eye?.far?.cyl ?? ''),
+                  axs: String(parsedResult.left_eye?.far?.axs ?? '')
+              }
+          },
+          pd: String(parsedResult.pd ?? '')
+      };
+
       cozeFileId.value = data.coze_file_id;
-      uploadStatus.value = '✅ 识别成功！';
+      uploadStatus.value = '✅ 识别成功！请校对数据。';
     } else {
-      // 后端返回 success: false 的情况
       throw new Error(data.message || '后端处理失败。');
     }
 
   } catch (error) {
-    // 📢 使用 Axios 类型保护
     if (axios.isAxiosError(error) && error.response) {
       const errorMessage = error.response.data?.message || `服务器返回错误: ${error.response.status}`;
-      // 🚨 修复 6: 确保抛出的是标准的 Error 对象，方便外层 catch 捕获 message
       throw new Error(errorMessage);
     }
-    // 确保其他类型错误也作为 Error 抛出
     if (error instanceof Error) {
         throw error;
     } else {
@@ -155,10 +286,50 @@ const uploadFileToAPI = async (file: File | Blob) => {
     }
   }
 };
+
+/**
+ * 保存校对后的数据 (示例)
+ */
+const saveEditedData = () => {
+    // 🚨 深度克隆当前数据，避免直接修改 Vue 的响应式对象
+    const dataToSave = JSON.parse(JSON.stringify(structuredData.value));
+
+    if (!dataToSave) {
+        console.error("无数据可保存。");
+        return;
+    }
+
+    // --- 强制格式化 SPH 和 CYL 字段 ---
+    const formatDecimal = (val: string | number) => {
+        const num = Number(val);
+        return isNaN(num) ? String(val) : num.toFixed(2);
+    };
+
+    // 右眼
+    if (dataToSave.right_eye?.far) {
+        dataToSave.right_eye.far.sph = formatDecimal(dataToSave.right_eye.far.sph);
+        dataToSave.right_eye.far.cyl = formatDecimal(dataToSave.right_eye.far.cyl);
+        // AXS 和 PD 保持原样或只转为字符串
+    }
+
+    // 左眼
+    if (dataToSave.left_eye?.far) {
+        dataToSave.left_eye.far.sph = formatDecimal(dataToSave.left_eye.far.sph);
+        dataToSave.left_eye.far.cyl = formatDecimal(dataToSave.left_eye.far.cyl);
+    }
+    // --- 格式化结束 ---
+
+    // 可以在这里执行保存操作，例如发送给另一个后端接口或存储在本地
+    console.log('✅ 已保存校对后的数据 (格式化后):', dataToSave);
+    uploadStatus.value = '数据校对并保存成功！';
+
+    // 实际应用中：
+    // axios.post('/api/save-optometry', dataToSave)
+    // ...
+};
 </script>
 
 <style scoped>
-/* (样式代码保持不变) */
 .upload-container {
   max-width: 400px;
   margin: 20px auto;
@@ -172,7 +343,7 @@ const uploadFileToAPI = async (file: File | Blob) => {
 
 button {
   padding: 12px 25px;
-  margin: 15px 0;
+  margin: 15px 5px;
   font-size: 16px;
   font-weight: bold;
   cursor: pointer;
@@ -180,6 +351,7 @@ button {
   color: white;
   border: none;
   border-radius: 6px;
+  transition: background-color 0.2s;
 }
 
 button:disabled {
@@ -193,23 +365,64 @@ button:disabled {
     min-height: 1.2em;
 }
 
-.result-box {
+.edit-box {
   margin-top: 25px;
   padding: 15px;
   border: 1px solid #42b983;
   border-radius: 8px;
   text-align: left;
   background-color: #f7fffb;
-  overflow-x: auto;
 }
 
-pre {
-  white-space: pre-wrap;
-  word-wrap: break-word;
-  font-size: 0.85em;
-  color: #333;
-  background: #eee;
-  padding: 10px;
-  border-radius: 4px;
+.eye-section {
+    border: 1px solid #ccc;
+    padding: 10px;
+    margin-bottom: 15px;
+    border-radius: 6px;
+    background-color: #fff;
+}
+
+.eye-section h4, .pd-section h4 {
+    margin-top: 0;
+    color: #35495e;
+    border-bottom: 1px solid #eee;
+    padding-bottom: 5px;
+}
+
+label {
+    display: block;
+    margin-bottom: 8px;
+    font-weight: 500;
+    font-size: 0.95em;
+}
+
+input[type="text"] {
+    width: 60px;
+    padding: 4px 8px;
+    margin-left: 10px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    font-size: 1em;
+    text-align: center;
+}
+
+.pd-section {
+    padding: 10px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    background-color: #fff;
+}
+
+.save-button {
+    background-color: #007bff;
+    margin-top: 20px;
+    width: 100%;
+}
+
+.coze-id {
+    font-size: 0.75em;
+    color: #666;
+    margin-top: 10px;
+    word-break: break-all;
 }
 </style>
