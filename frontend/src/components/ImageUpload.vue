@@ -92,6 +92,8 @@
 import { ref } from 'vue';
 import axios from 'axios';
 import imageCompression from 'browser-image-compression';
+import { useRouter } from 'vue-router';
+const router = useRouter();
 
 // 定义一个基础结构和类型
 interface OptometryData {
@@ -218,6 +220,7 @@ const handleFileChange = async (event: Event) => {
  */
 const uploadFileToAPI = async (file: File | Blob) => {
   const formData = new FormData();
+  // 确保 'image' 匹配后端 multer 配置的字段名
   formData.append('image', file, 'optometry_scan.jpeg');
 
   try {
@@ -235,37 +238,28 @@ const uploadFileToAPI = async (file: File | Blob) => {
 
     if (data.success) {
 
-      const rawCozeOutput = data.data;
-
-      let finalStructuredData;
-
-      // 🚨 核心修复：二次解析，解析 "output" 字段内的 JSON 字符串
-      try {
-          finalStructuredData = JSON.parse(rawCozeOutput.output);
-      } catch (e) {
-          console.error("二次解析 Coze Output 失败:", e);
-          throw new Error("数据解析失败，请检查 Coze 返回的格式。");
-      }
-
+      // 🚨 核心修复：后端已完成所有解析，data.data 现在直接是结构化对象。
+      // 移除 rawCozeOutput 变量和 JSON.parse() 的 try/catch 块。
+      const finalStructuredData = data.data; // ⬅️ 直接使用后端返回的干净对象
       const parsedResult = finalStructuredData;
 
       // 📢 数据映射和绑定
       structuredData.value = {
-          right_eye: {
-              far: {
-                  sph: String(parsedResult.right_eye?.far?.sph ?? ''),
-                  cyl: String(parsedResult.right_eye?.far?.cyl ?? ''),
-                  axs: String(parsedResult.right_eye?.far?.axs ?? '')
-              }
-          },
-          left_eye: {
-              far: {
-                  sph: String(parsedResult.left_eye?.far?.sph ?? ''),
-                  cyl: String(parsedResult.left_eye?.far?.cyl ?? ''),
-                  axs: String(parsedResult.left_eye?.far?.axs ?? '')
-              }
-          },
-          pd: String(parsedResult.pd ?? '')
+        right_eye: {
+          far: {
+            sph: String(parsedResult.right_eye?.far?.sph ?? ''),
+            cyl: String(parsedResult.right_eye?.far?.cyl ?? ''),
+            axs: String(parsedResult.right_eye?.far?.axs ?? '')
+          }
+        },
+        left_eye: {
+          far: {
+            sph: String(parsedResult.left_eye?.far?.sph ?? ''),
+            cyl: String(parsedResult.left_eye?.far?.cyl ?? ''),
+            axs: String(parsedResult.left_eye?.far?.axs ?? '')
+          }
+        },
+        pd: String(parsedResult.pd ?? '')
       };
 
       cozeFileId.value = data.coze_file_id;
@@ -276,13 +270,14 @@ const uploadFileToAPI = async (file: File | Blob) => {
 
   } catch (error) {
     if (axios.isAxiosError(error) && error.response) {
+      // 提取服务器返回的错误信息
       const errorMessage = error.response.data?.message || `服务器返回错误: ${error.response.status}`;
       throw new Error(errorMessage);
     }
     if (error instanceof Error) {
-        throw error;
+      throw error;
     } else {
-        throw new Error(String(error));
+      throw new Error(String(error));
     }
   }
 };
@@ -290,18 +285,24 @@ const uploadFileToAPI = async (file: File | Blob) => {
 /**
  * 保存校对后的数据 (示例)
  */
-const saveEditedData = () => {
-    // 🚨 深度克隆当前数据，避免直接修改 Vue 的响应式对象
+const saveEditedData = async () => { // 🚨 更改为 async 函数
+    // 🚨 局域网 API 端点：请替换为你的电脑实际 IPv4 地址
+    const SAVE_API_ENDPOINT = 'http://localhost:3000/api/save-optometry';
+
+    // 深度克隆当前数据，避免直接修改 Vue 的响应式对象
     const dataToSave = JSON.parse(JSON.stringify(structuredData.value));
 
     if (!dataToSave) {
         console.error("无数据可保存。");
+        uploadStatus.value = '❌ 错误：无数据可保存。';
         return;
     }
 
     // --- 强制格式化 SPH 和 CYL 字段 ---
+    // 格式化函数，确保浮点数有两位小数
     const formatDecimal = (val: string | number) => {
         const num = Number(val);
+        // 如果值不是有效数字，保持原样（可能是用户输入了非数字字符）
         return isNaN(num) ? String(val) : num.toFixed(2);
     };
 
@@ -309,7 +310,6 @@ const saveEditedData = () => {
     if (dataToSave.right_eye?.far) {
         dataToSave.right_eye.far.sph = formatDecimal(dataToSave.right_eye.far.sph);
         dataToSave.right_eye.far.cyl = formatDecimal(dataToSave.right_eye.far.cyl);
-        // AXS 和 PD 保持原样或只转为字符串
     }
 
     // 左眼
@@ -319,13 +319,44 @@ const saveEditedData = () => {
     }
     // --- 格式化结束 ---
 
-    // 可以在这里执行保存操作，例如发送给另一个后端接口或存储在本地
-    console.log('✅ 已保存校对后的数据 (格式化后):', dataToSave);
-    uploadStatus.value = '数据校对并保存成功！';
+    // 打印格式化后的数据到控制台进行调试
+    console.log('✅ 准备保存的数据 (格式化后):', dataToSave);
 
-    // 实际应用中：
-    // axios.post('/api/save-optometry', dataToSave)
-    // ...
+    try {
+        uploadStatus.value = '正在发送数据，准备持久化存储...';
+
+        // 实际应用：发送 POST 请求到后端
+        const response = await axios.post(SAVE_API_ENDPOINT, {
+            optometryData: dataToSave,        // 校验和格式化后的数据
+            originalFileId: cozeFileId.value  // 原始 Coze 文件ID (用于关联)
+        });
+
+        const responseData = response.data;
+
+        if (responseData.success) {
+            uploadStatus.value = `✅ 数据校对并保存成功！数据库ID: ${responseData.savedId}`;
+            // 成功保存后，可以清除表单数据让用户重新开始
+            // 🚀 自动导航到历史记录页面
+            router.push('/history');
+
+            structuredData.value = null;
+        } else {
+            // 如果后端返回 success: false
+            throw new Error(responseData.message || '后端保存操作失败。');
+        }
+
+    } catch (error) {
+        let errorMessage = '未知错误';
+        if (axios.isAxiosError(error) && error.response) {
+            // 从服务器响应中提取错误信息
+            errorMessage = error.response.data?.message || `服务器返回错误: ${error.response.status}`;
+        } else if (error instanceof Error) {
+             errorMessage = error.message;
+        }
+
+        console.error('保存失败:', error);
+        uploadStatus.value = `❌ 数据保存失败: ${errorMessage}`;
+    }
 };
 </script>
 
