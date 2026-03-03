@@ -6,6 +6,8 @@ import { createRouter, createWebHistory } from 'vue-router'
 // 导入你的组件，它们现在都在 components 目录下
 import ImageUpload from './components/ImageUpload.vue'
 import OptometryHistory from './components/OptometryHistory.vue'
+import OrderUpload from './components/OrderUpload.vue'
+import OrderHistory from './components/OrderHistory.vue'
 
 // 1. 定义路由映射
 const routes = [
@@ -18,6 +20,16 @@ const routes = [
     path: '/history',
     name: 'History',
     component: OptometryHistory
+  },
+  {
+    path: '/order',
+    name: 'OrderUpload',
+    component: OrderUpload
+  },
+  {
+    path: '/order-history',
+    name: 'OrderHistory',
+    component: OrderHistory
   },
 ]
 

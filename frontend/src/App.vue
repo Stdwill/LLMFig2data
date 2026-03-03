@@ -1,22 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue';
 import { useRoute } from 'vue-router'; // 🚀 关键：导入 useRoute 钩子
 
 const route = useRoute(); // 获取当前的路由对象
-
-// 1. 动态计算链接的目标路径
-const navToPath = computed(() => {
-    // 如果当前路径是 /history，则链接目标是根路径 '/'
-    // 否则，链接目标是 /history
-    return route.path === '/history' ? '/' : '/history';
-});
-
-// 2. 动态计算链接的文本
-const navLinkText = computed(() => {
-    // 如果当前路径是 /history，则显示 '去上传'
-    // 否则，显示 '历史记录'
-    return route.path === '/history' ? '去上传' : '历史记录';
-});
 </script>
 
 <template>
@@ -25,9 +10,14 @@ const navLinkText = computed(() => {
     <header class="global-header">
       <h1>👓 验光单数据化助手</h1>
 
-      <router-link :to="navToPath" class="history-nav-link">
-        {{ navLinkText }}
-      </router-link>
+      <div class="nav-links">
+        <router-link to="/history" class="history-nav-link" :class="{ active: route.path === '/history' }">
+          验光历史
+        </router-link>
+        <router-link to="/order-history" class="history-nav-link" :class="{ active: route.path === '/order-history' }">
+          订单历史
+        </router-link>
+      </div>
     </header>
 
     <router-view />
@@ -49,7 +39,7 @@ const navLinkText = computed(() => {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    max-width: 600px;
+    max-width: 800px;
     margin: 0 auto 25px auto;
     padding: 0 15px;
 }
@@ -57,6 +47,12 @@ const navLinkText = computed(() => {
 h1 {
   margin: 0;
   font-size: 1.5em;
+}
+
+.nav-links {
+    display: flex;
+    gap: 10px;
+    align-items: center;
 }
 
 .history-nav-link {
@@ -72,5 +68,10 @@ h1 {
 
 .history-nav-link:hover {
     background-color: #0056b3;
+}
+
+.history-nav-link.active {
+    background-color: #0056b3;
+    font-weight: bold;
 }
 </style>

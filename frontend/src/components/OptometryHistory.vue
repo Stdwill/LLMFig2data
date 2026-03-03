@@ -2,11 +2,28 @@
   <div class="history-container">
     <header class="header">
       <h2>👁️ 历史验光记录</h2>
-      <button @click="fetchHistory" :disabled="isLoading" class="refresh-button">
-        <span v-if="isLoading">加载中...</span>
-        <span v-else>刷新数据</span>
-      </button>
+      <div class="header-buttons">
+        <button @click="goToHome" class="home-button">
+          首页
+        </button>
+        <button @click="fetchHistory" :disabled="isLoading" class="refresh-button">
+          <span v-if="isLoading">加载中...</span>
+          <span v-else>刷新数据</span>
+        </button>
+      </div>
     </header>
+
+    <div class="search-bar">
+      <input
+        v-model="searchKey"
+        placeholder="输入客户姓名或手机号查询"
+        @keyup.enter="fetchHistory"
+        class="search-input"
+      />
+      <button @click="fetchHistory" :disabled="isLoading" class="search-button">
+        查询
+      </button>
+    </div>
 
     <p v-if="isLoading && historyRecords.length === 0" class="loading-status">
       正在从服务器加载数据...
@@ -20,22 +37,31 @@
         @click="toggleDetails(record._id)"
       >
         <div class="card-header">
-          <span class="timestamp">
-            {{ formatTime(record.timestamp) }}
+          <span class="customer-name">
+            客户: {{ record.customerId?.name || '未知客户' }}
+            <span v-if="record.customerId?.phone" class="customer-phone">
+                ({{ record.customerId.phone }})
+            </span>
           </span>
-          <span class="pd-badge">
-            PD: {{ record.optometryData.pd || 'N/A' }}
+
+          <span class="timestamp">
+            <span>
+                {{ formatTime(record.timestamp) }}
+            </span>
+            <span class="pd-badge">
+              PD: {{ record.optometryData.pd || 'N/A' }}
+            </span>
           </span>
         </div>
 
         <div class="card-body">
           <div class="eye-summary right-eye">
             <span class="eye-label">R (右眼)</span>
-            <span class="sph-value">{{ record.optometryData.right_eye.far.sph || '0.00' }}</span>
+            <span class="sph-value">{{ record.optometryData.right_eye?.far?.sph || '0.00' }}</span>
           </div>
           <div class="eye-summary left-eye">
             <span class="eye-label">L (左眼)</span>
-            <span class="sph-value">{{ record.optometryData.left_eye.far.sph || '0.00' }}</span>
+            <span class="sph-value">{{ record.optometryData.left_eye?.far?.sph || '0.00' }}</span>
           </div>
         </div>
 
@@ -53,20 +79,21 @@
             <tbody>
               <tr>
                 <td>右眼 (R)</td>
-                <td>{{ record.optometryData.right_eye.far.sph }}</td>
-                <td>{{ record.optometryData.right_eye.far.cyl }}</td>
-                <td>{{ record.optometryData.right_eye.far.axs }}</td>
+                <td>{{ record.optometryData.right_eye?.far?.sph || 'N/A' }}</td>
+                <td>{{ record.optometryData.right_eye?.far?.cyl || 'N/A' }}</td>
+                <td>{{ record.optometryData.right_eye?.far?.axs || 'N/A' }}</td>
               </tr>
               <tr>
                 <td>左眼 (L)</td>
-                <td>{{ record.optometryData.left_eye.far.sph }}</td>
-                <td>{{ record.optometryData.left_eye.far.cyl }}</td>
-                <td>{{ record.optometryData.left_eye.far.axs }}</td>
+                <td>{{ record.optometryData.left_eye?.far?.sph || 'N/A' }}</td>
+                <td>{{ record.optometryData.left_eye?.far?.cyl || 'N/A' }}</td>
+                <td>{{ record.optometryData.left_eye?.far?.axs || 'N/A' }}</td>
               </tr>
             </tbody>
           </table>
           <p class="file-id-info">Coze ID: {{ record.originalFileId }}</p>
         </div>
+
         <div class="expand-indicator">
             {{ expandedId === record._id ? '收起 ▲' : '展开 ▼' }}
         </div>
@@ -83,18 +110,33 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
 import axios from 'axios';
+import { useRouter } from 'vue-router';
 
-// 定义数据类型 (简化版，包含关键字段)
+const router = useRouter();
+
+const goToHome = () => {
+  router.push('/');
+};
+
+// 🚀 客户信息接口
+interface CustomerInfo {
+    _id: string;
+    name: string;
+    phone?: string;
+}
+
+// 验光记录接口
 interface OptometryRecord {
     _id: string;
     originalFileId: string;
+    customerId: CustomerInfo;
     optometryData: {
         right_eye: { far: { sph: string; cyl: string; axs: string; } };
         left_eye: { far: { sph: string; cyl: string; axs: string; } };
         pd: string;
     };
     timestamp: string;
-    rightSph: number; // 数据库中提取的字段
+    rightSph: number;
 }
 
 // 🚨 局域网 API 端点：请替换为你的电脑实际 IPv4 地址
@@ -103,7 +145,9 @@ const HISTORY_API_ENDPOINT = 'http://localhost:3000/api/history';
 // --- 状态变量 ---
 const historyRecords = ref<OptometryRecord[]>([]);
 const isLoading = ref(false);
-const expandedId = ref<string | null>(null); // 用于控制卡片展开/收起
+const expandedId = ref<string | null>(null);
+// 🚀 新增：搜索关键词
+const searchKey = ref('');
 
 // --- 方法 ---
 
@@ -112,7 +156,6 @@ const expandedId = ref<string | null>(null); // 用于控制卡片展开/收起
  */
 const formatTime = (isoString: string): string => {
     if (!isoString) return 'N/A';
-    // 使用 JS Date 对象格式化，更健壮
     const date = new Date(isoString);
     const y = date.getFullYear();
     const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -135,19 +178,30 @@ const toggleDetails = (id: string) => {
 };
 
 /**
- * 从后端获取历史记录数据
+ * 从后端获取历史记录数据，支持搜索
  */
 const fetchHistory = async () => {
     if (isLoading.value) return;
     isLoading.value = true;
 
+    // 🚀 构造查询 URL
+    let url = HISTORY_API_ENDPOINT;
+    const key = searchKey.value.trim();
+
+    if (key) {
+        // 如果有搜索关键词，将其作为 query 参数添加到 URL
+        url = `${HISTORY_API_ENDPOINT}?searchKey=${encodeURIComponent(key)}`;
+    }
+
     try {
-        const response = await axios.get(HISTORY_API_ENDPOINT);
+        const response = await axios.get(url);
 
         if (response.data.success) {
-            // 确保数据类型正确
             historyRecords.value = response.data.data as OptometryRecord[];
             console.log('历史记录加载成功:', historyRecords.value.length, '条');
+            if (key && historyRecords.value.length === 0) {
+                 alert(`未找到匹配 "${key}" 的客户验光记录。`);
+            }
         } else {
             console.error('获取历史记录失败:', response.data.message);
         }
@@ -172,7 +226,7 @@ onMounted(fetchHistory);
     margin: 0 auto;
     padding: 15px;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    background-color: #f7f7f7; /* 浅灰色背景，适合手机端 */
+    background-color: #f7f7f7;
 }
 
 .header {
@@ -186,6 +240,27 @@ onMounted(fetchHistory);
     font-size: 1.5em;
     color: #333;
     margin: 0;
+}
+
+.header-buttons {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+}
+
+.home-button {
+    padding: 8px 12px;
+    font-size: 0.9em;
+    background-color: #42b983;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background-color 0.2s;
+}
+
+.home-button:hover {
+    background-color: #35495e;
 }
 
 .refresh-button {
@@ -210,6 +285,39 @@ onMounted(fetchHistory);
 }
 
 /* -------------------------------------- */
+/* 🚀 搜索栏样式 */
+/* -------------------------------------- */
+.search-bar {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 20px;
+}
+
+.search-input {
+    flex-grow: 1;
+    padding: 10px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    font-size: 1em;
+}
+
+.search-button {
+    padding: 10px 15px;
+    background-color: #28a745; /* 绿色按钮 */
+    color: white;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background-color 0.2s;
+    font-size: 1em;
+}
+
+.search-button:disabled {
+    background-color: #90ee90;
+}
+
+
+/* -------------------------------------- */
 /* 卡片列表 */
 /* -------------------------------------- */
 .record-card {
@@ -220,7 +328,7 @@ onMounted(fetchHistory);
     padding: 15px;
     transition: transform 0.2s, box-shadow 0.2s;
     cursor: pointer;
-    border-left: 5px solid #42b983; /* 强调色 */
+    border-left: 5px solid #42b983;
 }
 
 .record-card:active {
@@ -228,11 +336,11 @@ onMounted(fetchHistory);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 }
 
-/* 卡片头部 */
+/* 卡片头部 - 垂直堆叠 */
 .card-header {
     display: flex;
-    justify-content: space-between;
-    align-items: center;
+    flex-direction: column;
+    align-items: flex-start;
     font-size: 0.9em;
     color: #666;
     margin-bottom: 10px;
@@ -240,8 +348,32 @@ onMounted(fetchHistory);
     padding-bottom: 5px;
 }
 
+/* 客户姓名样式 */
+.customer-name {
+    font-weight: bold;
+    color: #35495e;
+    font-size: 1.1em;
+    margin-bottom: 5px;
+}
+
+.customer-phone {
+    font-weight: normal;
+    font-size: 0.9em;
+    color: #007bff;
+}
+
+/* 时间戳容器：用于水平排列时间和 PD Badge */
+.timestamp {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+    margin-top: 5px;
+    color: #999;
+}
+
+/* PD badge 样式 */
 .pd-badge {
-    background-color: #ffc107; /* 醒目的黄色 */
+    background-color: #ffc107;
     color: #333;
     padding: 3px 8px;
     border-radius: 4px;
@@ -276,7 +408,7 @@ onMounted(fetchHistory);
 .sph-value {
     font-size: 1.8em;
     font-weight: 700;
-    color: #35495e; /* Vue 颜色 */
+    color: #35495e;
 }
 
 /* 展开指示器 */
@@ -294,7 +426,7 @@ onMounted(fetchHistory);
     margin-top: 10px;
     padding-top: 10px;
     border-top: 1px solid #eee;
-    overflow-x: auto; /* 防止表格溢出手机屏幕 */
+    overflow-x: auto;
 }
 
 .details-section h4 {

@@ -20,7 +20,7 @@ cd backend
 node server.js
 ```
 
-## 令牌
+## 扣子令牌
 
 service identity
 
@@ -29,6 +29,32 @@ sat_e3GDI9IRyVLBUWaCwxx1ARu99gMUXIPdNDtT7BftUItaWSPDEH6aAj4IL7q58EUO
 ```
 
 api管理网址：[服务身份及凭证 - 扣子](https://www.coze.cn/open/oauth/sats)
+
+## 服务器IP
+
+```
+124.223.184.192:5173
+```
+
+## 域名
+
+```
+const allowedOrigins = [
+    'http://localhost:5173', // 本地开发
+    'http://124.223.184.192:5173', // 公共IP + Vite端口 (你现在遇到的情况)
+    'http://188669.xyz:5173', // 域名 + Vite端口 (未来可能的情况)
+    'http://188669.xyz' // 域名 + 默认HTTP端口 (80)
+];
+```
+
+## 访问地址
+
+```
+http://www.188669.xyz:3000/
+124.223.184.192:3000
+```
+
+
 
 ## 存储
 
@@ -49,8 +75,19 @@ db.createUser(
 查询数据库
 
 ```
+mongosh
+
 db.optometryrecords.find().limit(10)
 db.optometryrecords.countDocuments({})
+
+db.customers.find().limit(10)
+
+```
+
+删除数据库
+
+```
+db.optometryrecords.deleteMany({})
 ```
 
 数据结构
@@ -70,5 +107,18 @@ db.optometryrecords.countDocuments({})
     __v: 0
   }
 ]
+```
+
+## 推送代码
+
+```
+# 1. 暂存所有更改
+git add .
+
+# 2. 提交更改并添加描述信息
+git commit -m "Fix: 修复了首页的显示bug"
+
+# 3. 推送到 GitHub
+git push origin master
 ```
 
